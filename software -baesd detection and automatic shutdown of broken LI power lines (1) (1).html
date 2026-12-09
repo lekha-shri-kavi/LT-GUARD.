@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Software-Based Detection & Automatic Shutdown of Broken LT Power Lines</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg: #0b1620;
+  --bg-panel: #101f2c;
+  --bg-panel-2: #0e1a25;
+  --line: #223243;
+  --line-soft: #17232f;
+  --text: #e7edf2;
+  --text-dim: #93a4b3;
+  --text-faint: #5c7082;
+  --cyan: #4fd6e8;
+  --amber: #f5a623;
+  --red: #ef5b5b;
+  --green: #57d38c;
+  --radius: 10px;
+}
+*{ box-sizing:border-box; margin:0; padding:0; }
+html{ scroll-behavior:smooth; }
+body{
+  background:
+    linear-gradient(var(--line-soft) 1px, transparent 1px) 0 0 / 100% 42px,
+    linear-gradient(90deg, var(--line-soft) 1px, transparent 1px) 0 0 / 42px 100%,
+    var(--bg);
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  line-height: 1.55;
+  min-height:100vh;
+}
+::selection{ background: var(--cyan); color:#0b1620; }
+a{ color: inherit; }
+
+.wrap{ max-width: 1180px; margin: 0 auto; padding: 0 32px; }
+
+/* ---------- NAV ---------- */
+nav{
+  position: sticky; top:0; z-index: 50;
+  background: rgba(11,22,32,0.88);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+nav .wrap{ display:flex; align-items:center; justify-content:space-between; height:64px; }
+.brand{ display:flex; align-items:center; gap:10px; font-family:'Space Grotesk'; font-weight:600; letter-spacing:0.02em; font-size:14px; color: var(--text); }
+.brand .dot{ width:9px; height:9px; border-radius:50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); animation: pulse 2.2s infinite; }
+@keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.35;} }
+.navlinks{ display:flex; gap:28px; font-size:13px; color: var(--text-dim); font-family:'JetBrains Mono'; }
+.navlinks a{ text-decoration:none; transition: color .2s; }
+.navlinks a:hover{ color: var(--cyan); }
+@media (max-width:760px){ .navlinks{ display:none; } }
+
+/* ---------- HERO ---------- */
+.hero{ padding: 84px 0 60px; border-bottom: 1px solid var(--line); position:relative; overflow:hidden; }
+.eyebrow{
+  display:inline-flex; align-items:center; gap:8px;
+  font-family:'JetBrains Mono'; font-size:12px; letter-spacing:0.08em;
+  color: var(--amber); text-transform:uppercase;
+  border:1px solid rgba(245,166,35,0.35); padding:6px 12px; border-radius: 999px;
+  background: rgba(245,166,35,0.06);
+  margin-bottom:26px;
+}
+h1{
+  font-family:'Space Grotesk'; font-weight:700;
+  font-size: clamp(32px, 4.6vw, 54px);
+  line-height:1.08; letter-spacing:-0.01em;
+  max-width: 920px;
+  margin-bottom: 22px;
+}
+h1 .accent{ color: var(--cyan); }
+.hero-sub{ color: var(--text-dim); max-width: 640px; font-size:16px; margin-bottom:40px; }
+
+.readout{
+  display:grid; grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--line); border-radius: var(--radius); overflow:hidden;
+  background: var(--bg-panel);
+  max-width: 820px;
+}
+.readout .cell{ padding: 18px 20px; border-right: 1px solid var(--line); }
+.readout .cell:last-child{ border-right:none; }
+.readout .label{ font-family:'JetBrains Mono'; font-size:11px; color: var(--text-faint); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:8px; }
+.readout .value{ font-family:'JetBrains Mono'; font-size:22px; font-weight:700; }
+#hv .value{ color: var(--cyan); }
+#hc .value{ color: var(--cyan); }
+#hstatus .value{ color: var(--green); }
+#hstatus.fault .value{ color: var(--red); }
+#htime .value{ font-size:15px; color: var(--text-dim); font-weight:500; }
+@media (max-width:640px){ .readout{ grid-template-columns: 1fr 1fr; } .readout .cell{ border-bottom:1px solid var(--line);} }
+
+/* ---------- SECTION LABELS ---------- */
+.section{ padding: 74px 0; border-bottom: 1px solid var(--line); }
+.section-head{ margin-bottom: 40px; }
+.tag{ font-family:'JetBrains Mono'; font-size:12px; color: var(--cyan); letter-spacing:0.08em; text-transform:uppercase; margin-bottom:10px; }
+.section h2{ font-family:'Space Grotesk'; font-size: clamp(24px,3vw,32px); font-weight:600; }
+.section-desc{ color: var(--text-dim); max-width:600px; margin-top:12px; font-size:15px; }
+
+/* ---------- ACCORDION ---------- */
+.accordion{ display:flex; flex-direction:column; gap:14px; }
+.acc-item{ border:1px solid var(--line); border-radius: var(--radius); background: var(--bg-panel); overflow:hidden; transition: border-color .2s; }
+.acc-item[open]{ border-color: rgba(79,214,232,0.4); }
+.acc-item summary{
+  list-style:none; cursor:pointer;
+  display:flex; align-items:center; gap:18px;
+  padding: 22px 26px;
+  font-family:'Space Grotesk'; font-weight:600; font-size:17px;
+}
+.acc-item summary::-webkit-details-marker{ display:none; }
+.acc-num{ font-family:'JetBrains Mono'; font-size:13px; color: var(--text-faint); width:26px; flex-shrink:0; }
+.acc-icon{ margin-left:auto; width:20px; height:20px; position:relative; flex-shrink:0; }
+.acc-icon::before, .acc-icon::after{ content:''; position:absolute; background: var(--cyan); border-radius:2px; }
+.acc-icon::before{ width:14px; height:2px; top:9px; left:3px; }
+.acc-icon::after{ width:2px; height:14px; left:9px; top:3px; transition: transform .25s; }
+.acc-item[open] .acc-icon::after{ transform: rotate(90deg); }
+.acc-body{ padding: 0 26px 26px 70px; color: var(--text-dim); font-size:15px; }
+.acc-body ul{ list-style:none; display:flex; flex-direction:column; gap:12px; }
+.acc-body li{ position:relative; padding-left:20px; }
+.acc-body li::before{ content:'—'; position:absolute; left:0; color: var(--amber); }
+
+/* ---------- CODE SECTION ---------- */
+.code-layout{ display:grid; grid-template-columns: 1.1fr 1fr; gap: 26px; align-items:start; }
+@media (max-width:960px){ .code-layout{ grid-template-columns:1fr; } }
+.code-panel{ border:1px solid var(--line); border-radius: var(--radius); overflow:hidden; background: #0a141d; }
+.code-topbar{ display:flex; align-items:center; justify-content:space-between; padding: 12px 18px; border-bottom:1px solid var(--line); background: var(--bg-panel-2); }
+.code-topbar .fname{ font-family:'JetBrains Mono'; font-size:12px; color: var(--text-dim); }
+.dots{ display:flex; gap:6px; }
+.dots span{ width:9px; height:9px; border-radius:50%; background: var(--line); }
+pre.code{ margin:0; padding:22px 0; font-family:'JetBrains Mono'; font-size:13px; line-height:1.9; overflow-x:auto; }
+pre.code .ln{ display:block; padding: 0 20px; white-space:pre; color: var(--text-dim); border-left:3px solid transparent; }
+pre.code .ln.active{ background: rgba(79,214,232,0.08); border-left-color: var(--cyan); color: var(--text); }
+pre.code .ln.fault{ background: rgba(239,91,91,0.1); border-left-color: var(--red); color: var(--text); }
+.kw{ color:#c792ea; } .fn{ color:#82aaff; } .cm{ color:#5c7082; } .st{ color:#c3e88d; } .nm{ color:#f5a623; }
+
+.run-row{ display:flex; gap:12px; padding: 16px 18px; border-top:1px solid var(--line); background: var(--bg-panel-2); }
+.btn{
+  font-family:'JetBrains Mono'; font-size:13px; font-weight:500;
+  border:1px solid var(--cyan); color: var(--cyan); background: transparent;
+  padding: 11px 20px; border-radius:7px; cursor:pointer; letter-spacing:0.02em;
+  transition: background .2s, color .2s;
+}
+.btn:hover{ background: var(--cyan); color:#0b1620; }
+.btn.secondary{ border-color: var(--line); color: var(--text-dim); }
+.btn.secondary:hover{ background: var(--line); color: var(--text); }
+.btn:disabled{ opacity:0.4; cursor:not-allowed; }
+
+.sim-panel{ border:1px solid var(--line); border-radius: var(--radius); background: var(--bg-panel); padding: 22px; }
+.sim-panel h3{ font-family:'Space Grotesk'; font-size:15px; margin-bottom:16px; }
+.gauges{ display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:18px; }
+.gauge{ border:1px solid var(--line); border-radius:8px; padding:14px; background: var(--bg-panel-2); }
+.gauge .glabel{ font-family:'JetBrains Mono'; font-size:11px; color: var(--text-faint); text-transform:uppercase; margin-bottom:6px; }
+.gauge .gval{ font-family:'JetBrains Mono'; font-size:20px; font-weight:700; color: var(--cyan); }
+.relay-row{ display:flex; align-items:center; gap:14px; margin-bottom:18px; padding:14px; border:1px solid var(--line); border-radius:8px; background: var(--bg-panel-2); }
+.relay-led{ width:14px; height:14px; border-radius:50%; background: var(--green); box-shadow: 0 0 10px var(--green); flex-shrink:0; transition: all .3s; }
+.relay-led.off{ background: var(--red); box-shadow: 0 0 10px var(--red); }
+.relay-text{ font-family:'JetBrains Mono'; font-size:13px; }
+.relay-text b{ display:block; font-size:14px; margin-bottom:2px; }
+.log{
+  font-family:'JetBrains Mono'; font-size:12.5px; color: var(--text-dim);
+  background: var(--bg-panel-2); border:1px solid var(--line); border-radius:8px;
+  padding:14px; height:160px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;
+}
+.log .row{ opacity:0; animation: fadein .3s forwards; }
+@keyframes fadein{ to{ opacity:1; } }
+.log .row.ok{ color: var(--green); }
+.log .row.warn{ color: var(--amber); }
+.log .row.bad{ color: var(--red); }
+
+/* ---------- FOOTER ---------- */
+footer{ padding: 46px 0; }
+footer .wrap{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
+footer .fnote{ color: var(--text-faint); font-size:13px; font-family:'JetBrains Mono'; }
+
+/* ---------- FULL-PAGE ALERT MODE ---------- */
+body{ transition: background-color .6s ease; }
+body.alert-mode{
+  animation: alertFlash 1s infinite;
+}
+@keyframes alertFlash{
+  0%, 100%{ background-color: #2a0e0e; }
+  50%{ background-color: #4a1414; }
+}
+body.alert-mode .wrap, body.alert-mode nav, body.alert-mode footer{
+  transition: none;
+}
+
+.alert-banner{
+  position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+  display:flex; align-items:center; justify-content:center; gap:14px;
+  padding: 16px 20px;
+  background: var(--red);
+  color: #2a0e0e;
+  font-family:'Space Grotesk'; font-weight:700; font-size:15px;
+  letter-spacing:0.03em;
+  transform: translateY(-100%);
+  transition: transform .35s ease;
+  box-shadow: 0 6px 24px rgba(239,91,91,0.4);
+}
+.alert-banner.show{ transform: translateY(0); animation: siren 0.6s infinite; }
+@keyframes siren{ 0%,100%{ opacity:1; } 50%{ opacity:0.75; } }
+.alert-banner .bolt{ font-size:18px; animation: shake .35s infinite; }
+@keyframes shake{ 0%,100%{ transform: rotate(-8deg); } 50%{ transform: rotate(8deg); } }
+
+.restored-banner{
+  position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+  display:flex; align-items:center; justify-content:center; gap:10px;
+  padding: 16px 20px;
+  background: var(--green);
+  color: #0e2a1a;
+  font-family:'Space Grotesk'; font-weight:700; font-size:15px;
+  transform: translateY(-100%);
+  transition: transform .35s ease;
+  opacity:0;
+}
+.restored-banner.show{ transform: translateY(0); opacity:1; transition: transform .35s ease, opacity .35s ease; }
+</style>
+</head>
+<body>
+
+<div class="alert-banner" id="alertBanner"><span class="bolt">⚡</span><span>LINE BROKEN — POWER SUPPLY DISCONNECTED</span><span class="bolt">⚡</span></div>
+<div class="restored-banner" id="restoredBanner"><span>✓</span><span>FAULT CLEARED — SUPPLY BACK TO NORMAL</span></div>
+
+<nav>
+  <div class="wrap">
+    <div class="brand"><span class="dot"></span>LT-GUARD</div>
+    <div class="navlinks">
+      <a href="#explain">Explained</a>
+      <a href="#code">Code</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">Line Protection · Fault Detection</div>
+    <h1>Software-Based Detection and <span class="accent">Automatic Shutdown</span> of Broken LT Power Lines</h1>
+    <p class="hero-sub">A monitoring system that watches low-tension power lines every second, catches a break the moment it happens, and cuts the power before it can hurt anyone.</p>
+
+    <div class="readout">
+      <div class="cell">
+        <div class="label">Voltage</div>
+        <div class="value" id="hv">230 V</div>
+      </div>
+      <div class="cell">
+        <div class="label">Current</div>
+        <div class="value" id="hc">4.8 A</div>
+      </div>
+      <div class="cell" id="hstatus">
+        <div class="label">Line status</div>
+        <div class="value">Normal</div>
+      </div>
+      <div class="cell">
+        <div class="label">Uptime</div>
+        <div class="value" id="htime">00:00:00</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="section" id="explain">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="tag">Explained simply</div>
+      <h2>Open each part to read it in plain language</h2>
+      <p class="section-desc">Four short sections. No jargon — just what the problem is, why it happens, what it costs people, and how software fixes it.</p>
+    </div>
+
+    <div class="accordion">
+      <details class="acc-item" id="problem" open>
+        <summary><span class="acc-num">01</span>What is the problem?<span class="acc-icon"></span></summary>
+        <div class="acc-body">
+          <ul>
+            <li>A low-tension (LT) power line can break because of storms, road accidents, falling trees, or damaged poles.</li>
+            <li>Even after it breaks, the line can keep carrying electricity.</li>
+            <li>A live wire lying on the ground is dangerous — it can cause shocks, fires, and damage to nearby property.</li>
+            <li>Ordinary circuit breakers don't always catch a broken line right away.</li>
+            <li>What's missing is a software system that can spot a broken LT line and switch off the power automatically, before someone gets hurt.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc-item" id="cause">
+        <summary><span class="acc-num">02</span>How does this problem happen?<span class="acc-icon"></span></summary>
+        <div class="acc-body">
+          <ul>
+            <li>LT lines run outdoors, so they're constantly exposed to rain, wind, and storms.</li>
+            <li>Vehicles sometimes hit poles and snap the wires.</li>
+            <li>Falling tree branches land on the lines and break them.</li>
+            <li>Wires and equipment simply wear out with age.</li>
+            <li>Poor or delayed maintenance leaves weak points untreated until they fail.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc-item" id="effects">
+        <summary><span class="acc-num">03</span>What are the effects of this problem?<span class="acc-icon"></span></summary>
+        <div class="acc-body">
+          <ul>
+            <li>People nearby can receive severe electric shocks.</li>
+            <li>A broken live wire on the ground can start a fire.</li>
+            <li>Electricity boards often take time to locate the exact fault manually.</li>
+            <li>Repair and maintenance costs go up the longer a fault stays hidden.</li>
+            <li>Electrical equipment and property near the fault can get damaged.</li>
+            <li>Power stays cut for longer while the fault is being searched for.</li>
+            <li>Overall, public safety goes down.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="acc-item" id="solution">
+        <summary><span class="acc-num">04</span>What is the solution to this problem?<span class="acc-icon"></span></summary>
+        <div class="acc-body">
+          <ul>
+            <li>Build a software-based fault detection system for LT lines.</li>
+            <li>Voltage and current sensors keep watching the line all the time.</li>
+            <li>If current drops to zero while voltage is still present, the software flags it as a broken line.</li>
+            <li>The controller instantly signals a relay (or contactor) to disconnect the power supply.</li>
+            <li>The system also sends an alert to the electricity department, so repair work can start quickly.</li>
+          </ul>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="code">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="tag">Try it</div>
+      <h2>The logic, in simple code</h2>
+      <p class="section-desc">This is the same idea as the flowchart, written as plain, readable pseudocode. Press <b style="color:var(--cyan)">Run Code</b> — while current is normal the connection stays fine, and the moment the code detects a break, the whole page flashes red as a live alert.</p>
+    </div>
+
+    <div class="code-layout">
+      <div class="code-panel">
+        <div class="code-topbar">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <div class="fname">lt_line_monitor.js</div>
+        </div>
+        <pre class="code" id="codeblock"><span class="ln" data-l="1"><span class="cm">// Continuously watches the LT line and shuts it off if it breaks</span></span><span class="ln" data-l="2"><span class="kw">function</span> <span class="fn">monitorLine</span>() {</span><span class="ln" data-l="3">  <span class="kw">while</span> (<span class="kw">true</span>) {</span><span class="ln" data-l="4">    <span class="kw">const</span> voltage = <span class="fn">readVoltageSensor</span>();</span><span class="ln" data-l="5">    <span class="kw">const</span> current = <span class="fn">readCurrentSensor</span>();</span><span class="ln" data-l="6"></span><span class="ln" data-l="7">    <span class="kw">if</span> (<span class="fn">isCurrentNormal</span>(current, voltage)) {</span><span class="ln" data-l="8">      <span class="fn">keepMonitoring</span>();       <span class="cm">// all good, check again</span></span><span class="ln" data-l="9">    } <span class="kw">else</span> {</span><span class="ln" data-l="10">      <span class="cm">// voltage present but current dropped &rarr; wire is broken</span></span><span class="ln" data-l="11">      <span class="fn">switchOffRelay</span>();        <span class="cm">// cut the power instantly</span></span><span class="ln" data-l="12">      <span class="fn">sendAlert</span>(<span class="st">"electricity_dept"</span>); <span class="cm">// notify for repair</span></span><span class="ln" data-l="13">    }</span><span class="ln" data-l="14">  }</span><span class="ln" data-l="15">}</span></pre>
+        <div class="run-row">
+          <button class="btn" id="runBtn">▶ Run Code</button>
+          <button class="btn secondary" id="resetBtn">Reset</button>
+        </div>
+      </div>
+
+      <div class="sim-panel">
+        <h3>Live simulation output</h3>
+        <div class="gauges">
+          <div class="gauge">
+            <div class="glabel">Voltage</div>
+            <div class="gval" id="simV">230 V</div>
+          </div>
+          <div class="gauge">
+            <div class="glabel">Current</div>
+            <div class="gval" id="simC">4.8 A</div>
+          </div>
+        </div>
+        <div class="relay-row">
+          <div class="relay-led" id="relayLed"></div>
+          <div class="relay-text">
+            <b id="relayState">Relay: ON</b>
+            <span id="relaySub" style="color:var(--text-dim)">Power supply connected</span>
+          </div>
+        </div>
+        <div class="log" id="logBox"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="fnote">LT-GUARD — Software-Based Fault Detection System</div>
+    <div class="fnote">Voltage &amp; Current Sensors → Software → Relay → Alert</div>
+  </div>
+</footer>
+
+<script>
+// ---- header live readout (ambient) ----
+let hv = 230, hc = 4.8, hFault = false, startTime = Date.now();
+function pad(n){ return String(n).padStart(2,'0'); }
+setInterval(()=>{
+  const hstatus = document.getElementById('hstatus');
+  if(!hFault){
+    hv = 228 + Math.random()*4;
+    hc = 4.5 + Math.random()*0.8;
+    hstatus.classList.remove('fault');
+    hstatus.querySelector('.value').textContent = 'Normal';
+    document.getElementById('hv').textContent = hv.toFixed(1) + ' V';
+    document.getElementById('hc').textContent = hc.toFixed(1) + ' A';
+  }
+  const elapsed = Math.floor((Date.now()-startTime)/1000);
+  const hh = pad(Math.floor(elapsed/3600)), mm = pad(Math.floor((elapsed%3600)/60)), ss = pad(elapsed%60);
+  document.getElementById('htime').textContent = `${hh}:${mm}:${ss}`;
+}, 900);
+
+// ---- code simulation ----
+const runBtn = document.getElementById('runBtn');
+const resetBtn = document.getElementById('resetBtn');
+const logBox = document.getElementById('logBox');
+const relayLed = document.getElementById('relayLed');
+const relayState = document.getElementById('relayState');
+const relaySub = document.getElementById('relaySub');
+const simV = document.getElementById('simV');
+const simC = document.getElementById('simC');
+const alertBanner = document.getElementById('alertBanner');
+const restoredBanner = document.getElementById('restoredBanner');
+const hstatus = document.getElementById('hstatus');
+
+let simInterval = null;
+let cycles = 0;
+let faultAt = 4 + Math.floor(Math.random()*3); // trigger the fault after a few normal cycles
+let running = false;
+
+function highlight(lineNum, cls){
+  document.querySelectorAll('#codeblock .ln').forEach(l => l.classList.remove('active','fault'));
+  const el = document.querySelector(`#codeblock .ln[data-l="${lineNum}"]`);
+  if(el) el.classList.add(cls || 'active');
+}
+
+function addLog(text, kind){
+  const row = document.createElement('div');
+  row.className = 'row' + (kind ? ' '+kind : '');
+  row.textContent = text;
+  logBox.appendChild(row);
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function resetSim(){
+  clearInterval(simInterval);
+  running = false;
+  cycles = 0;
+  faultAt = 4 + Math.floor(Math.random()*3);
+  logBox.innerHTML = '';
+  highlight(-1);
+  relayLed.classList.remove('off');
+  relayState.textContent = 'Relay: ON';
+  relaySub.textContent = 'Power supply connected';
+  relaySub.style.color = 'var(--text-dim)';
+  simV.textContent = '230 V';
+  simC.textContent = '4.8 A';
+  simV.style.color = 'var(--cyan)';
+  simC.style.color = 'var(--cyan)';
+  document.body.classList.remove('alert-mode');
+  alertBanner.classList.remove('show');
+  restoredBanner.classList.remove('show');
+  hFault = false;
+  hstatus.classList.remove('fault');
+  hstatus.querySelector('.value').textContent = 'Normal';
+  runBtn.disabled = false;
+  runBtn.textContent = '▶ Run Code';
+}
+
+function step(){
+  cycles++;
+  highlight(4);
+  setTimeout(()=>{
+    highlight(5);
+    const v = (228 + Math.random()*4);
+    let c;
+    const isFault = cycles === faultAt;
+    if(isFault){ c = 0; } else { c = 4.4 + Math.random()*0.9; }
+    simV.textContent = v.toFixed(1) + ' V';
+    simC.textContent = c.toFixed(1) + ' A';
+    addLog(`[cycle ${cycles}] voltage=${v.toFixed(1)}V  current=${c.toFixed(1)}A`);
+
+    setTimeout(()=>{
+      highlight(7);
+      setTimeout(()=>{
+        if(!isFault){
+          // ---- connection normal, no animation, just log ----
+          highlight(8);
+          addLog(`isCurrentNormal() → true`, 'ok');
+          addLog(`keepMonitoring()`, 'ok');
+        } else {
+          // ---- fault detected: trigger the full-page red alert ----
+          highlight(10);
+          simC.style.color = 'var(--red)';
+          addLog(`isCurrentNormal() → false`, 'bad');
+          addLog(`voltage present, current = 0 → LINE BROKEN`, 'bad');
+
+          hFault = true;
+          hstatus.classList.add('fault');
+          hstatus.querySelector('.value').textContent = 'Fault';
+          document.getElementById('hc').textContent = '0.0 A';
+          document.body.classList.add('alert-mode');
+          alertBanner.classList.add('show');
+          clearInterval(simInterval);
+
+          setTimeout(()=>{
+            highlight(11, 'fault');
+            relayLed.classList.add('off');
+            relayState.textContent = 'Relay: OFF';
+            relaySub.textContent = 'Power supply disconnected';
+            relaySub.style.color = 'var(--red)';
+            addLog(`switchOffRelay() → power cut`, 'bad');
+          }, 700);
+
+          setTimeout(()=>{
+            highlight(12, 'fault');
+            addLog(`sendAlert("electricity_dept") → notified`, 'warn');
+          }, 1700);
+
+          setTimeout(()=>{
+            // fault acknowledged, page settles back to normal colour
+            document.body.classList.remove('alert-mode');
+            alertBanner.classList.remove('show');
+            restoredBanner.classList.add('show');
+            addLog(`— fault handled, supply restored —`, 'ok');
+
+            hFault = false;
+            hstatus.classList.remove('fault');
+            hstatus.querySelector('.value').textContent = 'Normal';
+            relayLed.classList.remove('off');
+            relayState.textContent = 'Relay: ON';
+            relaySub.textContent = 'Power supply connected';
+            relaySub.style.color = 'var(--text-dim)';
+            simC.style.color = 'var(--cyan)';
+            simV.textContent = '230 V';
+            simC.textContent = '4.8 A';
+            highlight(-1);
+          }, 3400);
+
+          setTimeout(()=>{
+            restoredBanner.classList.remove('show');
+            running = false;
+            runBtn.disabled = false;
+            runBtn.textContent = '▶ Run Code';
+          }, 5200);
+        }
+      }, 450);
+    }, 450);
+  }, 400);
+}
+
+runBtn.addEventListener('click', ()=>{
+  if(running) return;
+  resetSim();
+  running = true;
+  runBtn.disabled = true;
+  runBtn.textContent = 'Running…';
+  addLog('monitorLine() started', 'ok');
+  step();
+  simInterval = setInterval(step, 2300);
+});
+
+resetBtn.addEventListener('click', resetSim);
+</script>
+
+</body>
+</html>
